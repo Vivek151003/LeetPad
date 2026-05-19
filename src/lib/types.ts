@@ -27,4 +27,49 @@ export type SpineBlock = {
   type: 'spine';
 };
 
-export type Block = NoteBlock | ArrayBlock | MatrixBlock | SpineBlock;
+/** Vertical stack (LIFO) — top of stack is values[0]. */
+export type StackBlock = {
+  id: BlockId;
+  type: 'stack';
+  values: string[];
+};
+
+/** Horizontal queue (FIFO) — front is values[0]. */
+export type QueueBlock = {
+  id: BlockId;
+  type: 'queue';
+  values: string[];
+};
+
+/** Singly-linked list chain of nodes. */
+export type LinkedListBlock = {
+  id: BlockId;
+  type: 'linkedlist';
+  values: string[];
+};
+
+/** Freeform code snippet block. */
+export type CodeBlock = {
+  id: BlockId;
+  type: 'code';
+  content: string;
+  language?: string;
+};
+
+/** Binary tree stored in level-order; empty string = null node. */
+export type TreeBlock = {
+  id: BlockId;
+  type: 'tree';
+  values: string[];
+};
+
+export type Block =
+  | NoteBlock
+  | ArrayBlock
+  | MatrixBlock
+  | SpineBlock
+  | StackBlock
+  | QueueBlock
+  | LinkedListBlock
+  | CodeBlock
+  | TreeBlock;

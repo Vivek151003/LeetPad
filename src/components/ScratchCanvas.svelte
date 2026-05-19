@@ -20,12 +20,19 @@
   import ArrayBlock from './blocks/ArrayBlock.svelte';
   import MatrixBlock from './blocks/MatrixBlock.svelte';
   import SpineBlock from './blocks/SpineBlock.svelte';
+  import StackBlock from './blocks/StackBlock.svelte';
+  import QueueBlock from './blocks/QueueBlock.svelte';
+  import LinkedListBlock from './blocks/LinkedListBlock.svelte';
+  import CodeBlock from './blocks/CodeBlock.svelte';
+  import TreeBlock from './blocks/TreeBlock.svelte';
   import StructureMenu from './StructureMenu.svelte';
   import { focusBlockRoot } from '../lib/focusRegistry';
 
   type Props = {
     penActive?: boolean;
     penStrokeColor?: string;
+    penStrokeWidth?: number;
+    snapEnabled?: boolean;
     onSlash?: () => void;
     onEmptyContextMenu: (pos: { x: number; y: number }) => void;
     onOpenAutoCreate?: (pos: { x: number; y: number }) => void;
@@ -34,10 +41,22 @@
   let {
     penActive = false,
     penStrokeColor = '#12141a',
+    penStrokeWidth = 2.5,
+    snapEnabled = false,
     onSlash,
     onEmptyContextMenu,
     onOpenAutoCreate,
   }: Props = $props();
+
+  const GRID = 22;
+
+  function snapVal(v: number): number {
+    return Math.round(v / GRID) * GRID;
+  }
+
+  // Zoom state for pinch-to-zoom
+  let zoom = $state(1);
+  let pinchStart = $state<{ dist: number; zoom: number } | null>(null);
 
   let canvasEl: HTMLDivElement | null = $state(null);
 
@@ -158,12 +177,19 @@
     if (!drag) return;
     const { id, sx, sy, ox, oy } = drag;
     const onMove = (e: PointerEvent) => {
-      moveBlock(id, ox + (e.clientX - sx), oy + (e.clientY - sy));
+      moveBlock(id, ox + (e.clientX - sx) / zoom, oy + (e.clientY - sy) / zoom);
     };
     const onUp = () => {
       const doneId = id;
       drag = null;
       if (canvasEl && doneId) {
+        if (snapEnabled) {
+          const b = doc.blocks.find((bl) => bl.id === doneId);
+          if (b && b.type !== 'spine') {
+            b.x = snapVal(b.x);
+            b.y = snapVal(b.y);
+          }
+        }
         void resolveNonOverlapForBlock(canvasEl, doneId);
       }
     };
@@ -215,8 +241,8 @@
     if (!canvasEl) return null;
     const rect = canvasEl.getBoundingClientRect();
     return {
-      x: e.clientX - rect.left + canvasEl.scrollLeft,
-      y: e.clientY - rect.top + canvasEl.scrollTop,
+      x: (e.clientX - rect.left + canvasEl.scrollLeft) / zoom,
+      y: (e.clientY - rect.top + canvasEl.scrollTop) / zoom,
     };
   }
 
@@ -224,8 +250,8 @@
     if (!canvasEl) return null;
     const rect = canvasEl.getBoundingClientRect();
     return {
-      x: clientX - rect.left + canvasEl.scrollLeft,
-      y: clientY - rect.top + canvasEl.scrollTop,
+      x: (clientX - rect.left + canvasEl.scrollLeft) / zoom,
+      y: (clientY - rect.top + canvasEl.scrollTop) / zoom,
     };
   }
 
@@ -259,6 +285,7 @@
     doc.selectedBlockId = blockId;
     doc.cellLinearFocus = null;
     pushUndoPoint();
+    // Store scaled starting client position; movements divided by zoom to get content coords
     drag = { id: blockId, sx: e.clientX, sy: e.clientY, ox: node.x, oy: node.y };
   }
 
@@ -400,7 +427,7 @@
     }
     doc.selectedBlockId = b.id;
     const el = e.target as HTMLElement;
-    if (el.closest('[data-cell-input]') || el.closest('textarea.note-ta') || el.closest('button')) return;
+    if (el.closest('[data-cell-input]') || el.closest('textarea.note-ta') || el.closest('textarea.code-ta') || el.closest('button')) return;
     doc.cellLinearFocus = null;
   }
 
@@ -408,7 +435,7 @@
     const el = e.target as HTMLElement | null;
     if (!el || !canvasEl?.contains(el)) return;
     if (el.closest('[data-cell-input]')) return;
-    if (el.closest('.note-ta')) {
+    if (el.closest('.note-ta') || el.closest('.code-ta')) {
       if (document.activeElement !== el) e.preventDefault();
       return;
     }
@@ -417,7 +444,7 @@
 
   function onCanvasDragStart(e: DragEvent) {
     const t = e.target as HTMLElement;
-    if (t.closest('[data-cell-input]') || t.closest('.note-ta')) return;
+    if (t.closest('[data-cell-input]') || t.closest('.note-ta') || t.closest('.code-ta')) return;
     if (canvasEl?.contains(e.target as Node)) e.preventDefault();
   }
 
@@ -441,6 +468,34 @@
 
   function polyPoints(pts: { x: number; y: number }[]): string {
     return pts.map((p) => `${p.x},${p.y}`).join(' ');
+  }
+
+  function pinchDist(t: TouchList): number {
+    const dx = t[0].clientX - t[1].clientX;
+    const dy = t[0].clientY - t[1].clientY;
+    return Math.hypot(dx, dy);
+  }
+
+  function onTouchStart(e: TouchEvent) {
+    if (e.touches.length === 2) {
+      e.preventDefault();
+      pinchStart = { dist: pinchDist(e.touches), zoom };
+    }
+  }
+
+  function onTouchMove(e: TouchEvent) {
+    if (e.touches.length === 2 && pinchStart) {
+      e.preventDefault();
+      const newDist = pinchDist(e.touches);
+      const scale = newDist / pinchStart.dist;
+      zoom = Math.min(3, Math.max(0.25, pinchStart.zoom * scale));
+    }
+  }
+
+  function onTouchEnd(e: TouchEvent) {
+    if (e.touches.length < 2) {
+      pinchStart = null;
+    }
   }
 
   function onPenDown(e: PointerEvent) {
@@ -499,8 +554,11 @@
   ondblclick={onViewportDblClick}
   onselectstart={onCanvasSelectStart}
   ondragstart={onCanvasDragStart}
+  ontouchstart={onTouchStart}
+  ontouchmove={onTouchMove}
+  ontouchend={onTouchEnd}
 >
-  <div class="canvas-surface">
+  <div class="canvas-surface" style:zoom={zoom}>
     {#if doc.insertAnchor}
       <div
         class="insert-marker"
@@ -577,6 +635,10 @@
             <div class="widget" role="group">
               <NoteBlock block={b} {onSlash} />
             </div>
+          {:else if b.type === 'code'}
+            <div class="widget" role="group">
+              <CodeBlock block={b} />
+            </div>
           {:else}
             <div class="placed-stack">
               <div class="widget" role="group">
@@ -584,6 +646,14 @@
                   <ArrayBlock block={b} />
                 {:else if b.type === 'matrix'}
                   <MatrixBlock block={b} />
+                {:else if b.type === 'stack'}
+                  <StackBlock block={b} />
+                {:else if b.type === 'queue'}
+                  <QueueBlock block={b} />
+                {:else if b.type === 'linkedlist'}
+                  <LinkedListBlock block={b} />
+                {:else if b.type === 'tree'}
+                  <TreeBlock block={b} />
                 {/if}
               </div>
               <div class="caption-wrap caption-tight caption-tight--cells" data-caption-strip>
@@ -625,7 +695,7 @@
       {/if}
     {/each}
 
-    <div class="sketch-display" aria-hidden="true">
+    <div class="sketch-display" aria-hidden="true" style:--pen-stroke-width={penStrokeWidth}>
       <svg class="sketch-svg">
         {#each sketchStrokes as s (s.id)}
           <polyline
@@ -713,7 +783,8 @@
   }
 
   .viewport :global([data-cell-input]),
-  .viewport :global(.note-ta) {
+  .viewport :global(.note-ta),
+  .viewport :global(.code-ta) {
     user-select: text;
     -webkit-user-select: text;
   }
@@ -743,7 +814,7 @@
   }
 
   .pen-line {
-    stroke-width: 2.5;
+    stroke-width: var(--pen-stroke-width, 2.5);
     vector-effect: non-scaling-stroke;
   }
 

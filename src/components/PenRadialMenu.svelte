@@ -1,19 +1,28 @@
 <script lang="ts">
   import type { PenColorKey } from '../lib/penColor';
 
+  type PenWidthKey = 'thin' | 'normal' | 'thick';
+
   type Props = {
     penActive: boolean;
     penColorKey: PenColorKey;
+    penWidthKey: PenWidthKey;
     dark: boolean;
     onTogglePen: () => void;
     onPickColor: (k: PenColorKey) => void;
+    onPickWidth: (w: PenWidthKey) => void;
     onClearSketches: () => void;
   };
 
-  let { penActive, penColorKey, dark, onTogglePen, onPickColor, onClearSketches }: Props = $props();
+  let { penActive, penColorKey, penWidthKey, dark, onTogglePen, onPickColor, onPickWidth, onClearSketches }: Props = $props();
 
   const inkFill = $derived(dark ? '#eceff4' : '#12141a');
   const rgb = { r: '#e53935', g: '#43a047', b: '#1e88e5' } as const;
+  const widths: { key: PenWidthKey; label: string; size: number }[] = [
+    { key: 'thin', label: '1.5px', size: 1.5 },
+    { key: 'normal', label: '2.5px', size: 2.5 },
+    { key: 'thick', label: '4px', size: 4 },
+  ];
 </script>
 
 <div class="hub">
@@ -30,6 +39,20 @@
             onclick={() => onPickColor(key)}
           >
             <span class="fill" style:background={key === 'ink' ? inkFill : rgb[key]}></span>
+          </button>
+        {/each}
+      </div>
+      <div class="width-group" role="group" aria-label="Stroke width">
+        {#each widths as w (w.key)}
+          <button
+            type="button"
+            class="orb width-orb"
+            class:sel={penWidthKey === w.key}
+            aria-label={`Stroke width ${w.label}`}
+            role="menuitem"
+            onclick={() => onPickWidth(w.key)}
+          >
+            <span class="width-line" style:height="{w.size}px"></span>
           </button>
         {/each}
       </div>
@@ -149,6 +172,33 @@
   .color-orb.sel {
     border-color: var(--accent-b);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-b) 35%, transparent);
+  }
+
+  .width-group {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .width-orb {
+    overflow: visible;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .width-orb.sel {
+    border-color: var(--accent-b);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-b) 35%, transparent);
+  }
+
+  .width-line {
+    display: block;
+    width: 16px;
+    border-radius: 999px;
+    background: var(--text-h);
+    min-height: 1.5px;
   }
 
   .clear-marks {

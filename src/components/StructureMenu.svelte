@@ -17,6 +17,8 @@
 
   function structureTypeLabel(t: PlacedBlock['type']): string {
     if (t === 'spine') return 'lineBreak';
+    if (t === 'linkedlist') return 'linkedList';
+    if (t === 'tree') return 'binaryTree';
     return t;
   }
 
@@ -131,6 +133,71 @@
                 if (cols <= 1) return;
                 pushUndoPoint();
                 block.rows = block.rows.map((row) => row.slice(0, -1));
+              },
+            },
+          ],
+        },
+        actions,
+      ];
+    }
+
+    if (block.type === 'stack' || block.type === 'queue' || block.type === 'linkedlist') {
+      const max = block.type === 'linkedlist' ? 12 : 16;
+      return [
+        {
+          title: 'Dimensions',
+          items: [
+            {
+              label: 'Add item',
+              disabled: block.values.length >= max,
+              run: () => {
+                if (block.values.length >= max) return;
+                pushUndoPoint();
+                block.values = [...block.values, ''];
+              },
+            },
+            {
+              label: 'Remove last item',
+              disabled: block.values.length <= 1,
+              run: () => {
+                if (block.values.length <= 1) return;
+                pushUndoPoint();
+                block.values = block.values.slice(0, -1);
+              },
+            },
+          ],
+        },
+        actions,
+      ];
+    }
+
+    if (block.type === 'tree') {
+      const currentLevels = Math.ceil(Math.log2((block.values.length || 0) + 1));
+      const canGrow = currentLevels < 4;
+      const canShrink = currentLevels > 1;
+      return [
+        {
+          title: 'Dimensions',
+          items: [
+            {
+              label: 'Add level',
+              disabled: !canGrow,
+              run: () => {
+                if (!canGrow) return;
+                pushUndoPoint();
+                const newCount = Math.pow(2, currentLevels + 1) - 1;
+                const added = newCount - block.values.length;
+                block.values = [...block.values, ...Array.from({ length: added }, () => '')];
+              },
+            },
+            {
+              label: 'Remove last level',
+              disabled: !canShrink,
+              run: () => {
+                if (!canShrink) return;
+                pushUndoPoint();
+                const newCount = Math.pow(2, currentLevels - 1) - 1;
+                block.values = block.values.slice(0, newCount);
               },
             },
           ],

@@ -6,6 +6,13 @@
     placeBlockAt,
     createArrayBlock,
     createMatrixBlock,
+    createNoteBlock,
+    createStackBlock,
+    createQueueBlock,
+    createLinkedListBlock,
+    createCodeBlock,
+    createTreeBlock,
+    createSpineBlock,
     removeBlock,
     replaceBlocks,
     undoEditor,
@@ -34,14 +41,23 @@
 
   type DimState =
     | { kind: 'array'; x: number; y: number; length: number }
-    | { kind: 'matrix'; x: number; y: number; rows: number; cols: number };
+    | { kind: 'matrix'; x: number; y: number; rows: number; cols: number }
+    | { kind: 'stack'; x: number; y: number; length: number }
+    | { kind: 'queue'; x: number; y: number; length: number }
+    | { kind: 'linkedlist'; x: number; y: number; length: number }
+    | { kind: 'tree'; x: number; y: number; levels: number };
 
   let dim = $state<DimState | null>(null);
   type AutoCreateModal = { x: number; y: number; text: string; error: string };
   let autoCreateModal = $state<AutoCreateModal | null>(null);
+  type PenWidthKey = 'thin' | 'normal' | 'thick';
+  const penWidthMap: Record<PenWidthKey, number> = { thin: 1.5, normal: 2.5, thick: 4 };
+
   let helpOpen = $state(false);
   let penActive = $state(false);
   let penColorKey = $state<PenColorKey>('ink');
+  let penWidthKey = $state<PenWidthKey>('normal');
+  let snapEnabled = $state(false);
   let dark = $state(typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
 
   const slashCommands = $derived(filterCommands(slashFilter));
@@ -57,6 +73,8 @@
             ? '#eceff4'
             : '#12141a',
   );
+
+  const penStrokeWidth = $derived(penWidthMap[penWidthKey]);
 
   $effect(() => {
     slashFilter;
@@ -104,8 +122,16 @@
       autoCreateModal = null;
       if (cmd.id === 'array') {
         dim = { kind: 'array', x: insertAt.x, y: insertAt.y, length: 5 };
-      } else {
+      } else if (cmd.id === 'matrix') {
         dim = { kind: 'matrix', x: insertAt.x, y: insertAt.y, rows: 2, cols: 3 };
+      } else if (cmd.id === 'stack') {
+        dim = { kind: 'stack', x: insertAt.x, y: insertAt.y, length: 4 };
+      } else if (cmd.id === 'queue') {
+        dim = { kind: 'queue', x: insertAt.x, y: insertAt.y, length: 4 };
+      } else if (cmd.id === 'linkedlist') {
+        dim = { kind: 'linkedlist', x: insertAt.x, y: insertAt.y, length: 4 };
+      } else if (cmd.id === 'tree') {
+        dim = { kind: 'tree', x: insertAt.x, y: insertAt.y, levels: 3 };
       }
       return;
     }
@@ -124,10 +150,22 @@
     if (dim.kind === 'array') {
       const n = Math.min(32, Math.max(1, Math.round(dim.length)));
       bl = placeBlockAt(createArrayBlock(n), dim.x, dim.y);
-    } else {
+    } else if (dim.kind === 'matrix') {
       const r = Math.min(16, Math.max(1, Math.round(dim.rows)));
       const c = Math.min(16, Math.max(1, Math.round(dim.cols)));
       bl = placeBlockAt(createMatrixBlock(r, c), dim.x, dim.y);
+    } else if (dim.kind === 'stack') {
+      const n = Math.min(16, Math.max(1, Math.round(dim.length)));
+      bl = placeBlockAt(createStackBlock(n), dim.x, dim.y);
+    } else if (dim.kind === 'queue') {
+      const n = Math.min(16, Math.max(1, Math.round(dim.length)));
+      bl = placeBlockAt(createQueueBlock(n), dim.x, dim.y);
+    } else if (dim.kind === 'linkedlist') {
+      const n = Math.min(12, Math.max(1, Math.round(dim.length)));
+      bl = placeBlockAt(createLinkedListBlock(n), dim.x, dim.y);
+    } else {
+      const l = Math.min(4, Math.max(1, Math.round(dim.levels)));
+      bl = placeBlockAt(createTreeBlock(l), dim.x, dim.y);
     }
     dim = null;
     void tick().then(() => {
@@ -250,6 +288,24 @@
       return;
     }
 
+    // Cmd/Ctrl+Shift+C: copy cell values as JSON to system clipboard
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c' && doc.selectedBlockId && !isEditingTextField()) {
+      e.preventDefault();
+      const b = doc.blocks.find((x) => x.id === doc.selectedBlockId);
+      if (b) {
+        let json = '';
+        if (b.type === 'array' || b.type === 'stack' || b.type === 'queue' || b.type === 'linkedlist' || b.type === 'tree') {
+          json = JSON.stringify(b.values);
+        } else if (b.type === 'matrix') {
+          json = JSON.stringify(b.rows);
+        } else if (b.type === 'code' || b.type === 'note') {
+          json = (b as { content: string }).content;
+        }
+        if (json) void navigator.clipboard.writeText(json);
+      }
+      return;
+    }
+
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && doc.selectedBlockId && !isEditingTextField()) {
       e.preventDefault();
       copyStructureById(doc.selectedBlockId);
@@ -300,6 +356,61 @@
         else redoEditor();
       }
       return;
+    }
+
+    // Quick-create shortcuts when no modal/slash is open and nothing is being edited
+    if (!dim && !autoCreateModal && !slashOpen && !helpOpen && !isEditingTextField() && !isInAppModalField() && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const pos = doc.insertAnchor ?? { x: 120, y: 120 };
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        const placed = placeBlockAt(createNoteBlock(), pos.x, pos.y);
+        setSelectedBlock(placed.id, null);
+        void tick().then(() => focusBlockRoot(placed.id));
+        return;
+      }
+      if (e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        dim = { kind: 'array', x: pos.x, y: pos.y, length: 5 };
+        return;
+      }
+      if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        dim = { kind: 'matrix', x: pos.x, y: pos.y, rows: 2, cols: 3 };
+        return;
+      }
+      if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        const placed = placeBlockAt(createSpineBlock(), pos.x, pos.y);
+        setSelectedBlock(placed.id, null);
+        return;
+      }
+      if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        dim = { kind: 'stack', x: pos.x, y: pos.y, length: 4 };
+        return;
+      }
+      if (e.key === 'q' || e.key === 'Q') {
+        e.preventDefault();
+        dim = { kind: 'queue', x: pos.x, y: pos.y, length: 4 };
+        return;
+      }
+      if (e.key === 'k' || e.key === 'K') {
+        e.preventDefault();
+        dim = { kind: 'linkedlist', x: pos.x, y: pos.y, length: 4 };
+        return;
+      }
+      if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        dim = { kind: 'tree', x: pos.x, y: pos.y, levels: 3 };
+        return;
+      }
+      if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        const placed = placeBlockAt(createCodeBlock(), pos.x, pos.y);
+        setSelectedBlock(placed.id, null);
+        void tick().then(() => focusBlockRoot(placed.id));
+        return;
+      }
     }
 
     if ((e.key === 'Delete' || e.key === 'Backspace') && doc.selectedBlockId && !isEditingTextField()) {
@@ -371,11 +482,23 @@
       <PenRadialMenu
         {penActive}
         {penColorKey}
+        {penWidthKey}
         {dark}
         onTogglePen={() => (penActive = !penActive)}
         onPickColor={(k) => (penColorKey = k)}
+        onPickWidth={(w) => (penWidthKey = w)}
         onClearSketches={clearAllSketches}
       />
+      <button
+        type="button"
+        class="ghost"
+        class:snap-on={snapEnabled}
+        onclick={() => (snapEnabled = !snapEnabled)}
+        title={snapEnabled ? 'Snap to grid: on (click to turn off)' : 'Snap to grid: off (click to turn on)'}
+        aria-pressed={snapEnabled}
+      >
+        {snapEnabled ? '⊞ Snap on' : '⊞ Snap'}
+      </button>
       <button
         type="button"
         class="theme-btn"
@@ -407,6 +530,8 @@
   <ScratchCanvas
     {penActive}
     penStrokeColor={penStrokeColor}
+    {penStrokeWidth}
+    {snapEnabled}
     onSlash={() => openSlash()}
     onEmptyContextMenu={onCanvasContextInsert}
     onOpenAutoCreate={openAutoCreateAt}
@@ -462,14 +587,24 @@
     <div class="dim-back" role="presentation" onclick={cancelDim}></div>
     <div class="dim-panel" data-app-modal role="dialog" aria-modal="true" aria-labelledby="dim-title">
       <h2 id="dim-title" class="dim-h">
-        {dim.kind === 'array' ? 'Array size' : 'Matrix size'}
+        {dim.kind === 'array' ? 'Array size'
+          : dim.kind === 'matrix' ? 'Matrix size'
+          : dim.kind === 'stack' ? 'Stack size'
+          : dim.kind === 'queue' ? 'Queue size'
+          : dim.kind === 'linkedlist' ? 'Linked List size'
+          : 'Binary Tree levels'}
       </h2>
-      {#if dim.kind === 'array'}
+      {#if dim.kind === 'array' || dim.kind === 'stack' || dim.kind === 'queue'}
         <label class="dim-row">
           Length
-          <input type="number" min="1" max="32" bind:value={dim.length} class="dim-in" />
+          <input type="number" min="1" max={dim.kind === 'array' ? 32 : 16} bind:value={dim.length} class="dim-in" />
         </label>
-      {:else}
+      {:else if dim.kind === 'linkedlist'}
+        <label class="dim-row">
+          Nodes
+          <input type="number" min="1" max="12" bind:value={dim.length} class="dim-in" />
+        </label>
+      {:else if dim.kind === 'matrix'}
         <label class="dim-row">
           Rows
           <input type="number" min="1" max="16" bind:value={dim.rows} class="dim-in" />
@@ -477,6 +612,11 @@
         <label class="dim-row">
           Cols
           <input type="number" min="1" max="16" bind:value={dim.cols} class="dim-in" />
+        </label>
+      {:else}
+        <label class="dim-row">
+          Levels (1–4)
+          <input type="number" min="1" max="4" bind:value={dim.levels} class="dim-in" />
         </label>
       {/if}
       <div class="dim-actions">
@@ -550,8 +690,19 @@
               >
             </tr>
             <tr>
+              <td>Quick create</td>
+              <td>
+                With nothing selected and no modal open:<br/>
+                <kbd>N</kbd> note · <kbd>A</kbd> array · <kbd>M</kbd> matrix · <kbd>L</kbd> line break<br/>
+                <kbd>S</kbd> stack · <kbd>Q</kbd> queue · <kbd>K</kbd> linked list · <kbd>T</kbd> tree · <kbd>C</kbd> code
+              </td>
+            </tr>
+            <tr>
               <td>Copy / paste</td>
-              <td><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> on a selected structure when not typing in a cell.</td>
+              <td>
+                <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> — copy/paste the block structure on canvas.<br/>
+                <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> — copy cell values as JSON to system clipboard.
+              </td>
             </tr>
             <tr>
               <td>Structure menu</td>
@@ -689,6 +840,12 @@
   .danger {
     color: var(--accent-r);
     border-color: color-mix(in srgb, var(--accent-r) 35%, var(--border));
+  }
+
+  .snap-on {
+    color: var(--accent-b);
+    border-color: color-mix(in srgb, var(--accent-b) 45%, var(--border));
+    background: color-mix(in srgb, var(--accent-b) 8%, var(--surface));
   }
 
   .primary {

@@ -1,4 +1,4 @@
-import type { ArrayBlock, Block, BlockId, MatrixBlock, NoteBlock, SpineBlock } from './types';
+import type { ArrayBlock, Block, BlockId, CodeBlock, LinkedListBlock, MatrixBlock, NoteBlock, QueueBlock, SpineBlock, StackBlock, TreeBlock } from './types';
 
 function uid(): BlockId {
   return crypto.randomUUID();
@@ -179,13 +179,40 @@ export function createNoteBlock(): NoteBlock {
   return { id: uid(), type: 'note', content: '' };
 }
 
-export function factory(kind: Exclude<Block['type'], 'array' | 'matrix'>): Block {
+export function createStackBlock(length: number): StackBlock {
+  const n = Math.min(16, Math.max(1, Math.floor(length)));
+  return { id: uid(), type: 'stack', values: Array.from({ length: n }, () => '') };
+}
+
+export function createQueueBlock(length: number): QueueBlock {
+  const n = Math.min(16, Math.max(1, Math.floor(length)));
+  return { id: uid(), type: 'queue', values: Array.from({ length: n }, () => '') };
+}
+
+export function createLinkedListBlock(length: number): LinkedListBlock {
+  const n = Math.min(12, Math.max(1, Math.floor(length)));
+  return { id: uid(), type: 'linkedlist', values: Array.from({ length: n }, () => '') };
+}
+
+export function createCodeBlock(): CodeBlock {
+  return { id: uid(), type: 'code', content: '', language: '' };
+}
+
+export function createTreeBlock(levels: number): TreeBlock {
+  const l = Math.min(4, Math.max(1, Math.floor(levels)));
+  const count = Math.pow(2, l) - 1;
+  return { id: uid(), type: 'tree', values: Array.from({ length: count }, () => '') };
+}
+
+export function factory(kind: Exclude<Block['type'], 'array' | 'matrix' | 'stack' | 'queue' | 'linkedlist' | 'tree'>): Block {
   const id = uid();
   switch (kind) {
     case 'note':
       return { id, type: 'note', content: '' };
     case 'spine':
       return { id, type: 'spine' };
+    case 'code':
+      return { id, type: 'code', content: '', language: '' };
     default: {
       const _x: never = kind;
       return _x;

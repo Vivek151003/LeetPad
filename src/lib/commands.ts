@@ -1,7 +1,17 @@
 import type { Block } from './types';
 import { factory, insertBlockNear, type PlacedBlock } from './document.svelte';
 
-export type CommandId = 'array' | 'matrix' | 'lineBreak' | 'autoCreate' | 'text';
+export type CommandId =
+  | 'array'
+  | 'matrix'
+  | 'lineBreak'
+  | 'autoCreate'
+  | 'text'
+  | 'stack'
+  | 'queue'
+  | 'linkedlist'
+  | 'tree'
+  | 'code';
 
 export type CommandDef = {
   id: CommandId;
@@ -44,6 +54,40 @@ export const COMMANDS: CommandDef[] = [
     run: () => factory('note'),
     needsDimensions: true,
   },
+  {
+    id: 'stack',
+    title: 'Stack',
+    keywords: ['lifo', 'push', 'pop', 'vertical'],
+    run: () => factory('note'),
+    needsDimensions: true,
+  },
+  {
+    id: 'queue',
+    title: 'Queue',
+    keywords: ['fifo', 'deque', 'front', 'back', 'enqueue', 'dequeue'],
+    run: () => factory('note'),
+    needsDimensions: true,
+  },
+  {
+    id: 'linkedlist',
+    title: 'Linked List',
+    keywords: ['list', 'node', 'next', 'linked', 'll', 'chain'],
+    run: () => factory('note'),
+    needsDimensions: true,
+  },
+  {
+    id: 'tree',
+    title: 'Binary Tree',
+    keywords: ['bst', 'bt', 'tree', 'binary', 'level', 'nodes'],
+    run: () => factory('note'),
+    needsDimensions: true,
+  },
+  {
+    id: 'code',
+    title: 'Code',
+    keywords: ['snippet', 'syntax', 'function', 'algo', 'script'],
+    run: () => factory('code'),
+  },
 ];
 
 export function filterCommands(query: string): CommandDef[] {
@@ -66,7 +110,7 @@ export function applyCommand(
     throw new Error('Auto create is handled in the shell; it does not insert via applyCommand.');
   }
   if (cmd.needsDimensions) {
-    throw new Error('array/matrix use dimension modal');
+    throw new Error(`${cmd.id} uses dimension modal`);
   }
   const block = cmd.run();
   return insertBlockNear(anchorId, block, pos);
